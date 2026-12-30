@@ -1,0 +1,63 @@
+name: OSC version check probe
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  mutate:
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.target_ref }}
+    - shell: bash
+      run: |
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        printf 'checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+    - name: Write the probe and a stand-in for dotnet
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/stub"
+        printf '@exit /b 0\r\n' > "$RUNNER_TEMP/stub/dotnet.cmd"
+        cat > "$RUNNER_TEMP/mutate.py" <<'PROBE'
+        """mutate.py ROOT CMD... : put each place out of step alone; the QA command must fail and name that file."""
+        import re, subprocess, sys
+        from pathlib import Path
+        root, cmd = Path(sys.argv[1]), sys.argv[2:]
+        V = "0.7.0"
+        places = [("src/Audriva/Audriva.csproj", "<AssemblyVersion>0.7.0"), ("src/Audriva/Audriva.csproj", "<FileVersion>0.7.0"),
+         ("Install-Audriva.ps1", "$appVersion = '0.7.0"), ("README.md", "badge/version-0.7.0"), ("README.md", "**0.7.0** is"),
+         ("SECURITY.md", "| `0.7.0"), ("SECURITY.md", "| `< 0.7.0"), ("docs/QA-CHECKLIST.md", "# Audriva 0.7.0"),
+         *((f".github/ISSUE_TEMPLATE/{n}_report.yml", 'placeholder: "0.7.0') for n in ("bug", "hardware", "test")),
+         ("Test-Quality.ps1", "'Version metadata is 0.7.0"), ("Test-StaticQuality.py", '"Version metadata is 0.7.0')]
+        def run():
+            p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            return p.returncode, p.stdout + p.stderr
+        bad = 0
+        rc, out = run(); ok = rc == 0 and "[PASS] Version matches across" in out
+        print("clean tree:", "ok" if ok else "WRONG\n" + out[-1500:]); bad += not ok
+        for name, text in places:
+            f = root / name; old = f.read_bytes()
+            f.write_bytes(old.replace(text.encode(), text.replace(V, "0.6.9").encode()))
+            assert f.read_bytes() != old, name
+            rc, out = run(); f.write_bytes(old)
+            ok = rc != 0 and "[FAIL] Version matches across" in out and re.findall(r"(\S+) does not contain", out) == [name]
+            print(name, text, "caught" if ok else "MISSED " + str(rc) + out[-400:]); bad += not ok
+        f = root / "src/Audriva/Audriva.csproj"; old = f.read_bytes(); f.write_bytes(old.replace(b"0.7.0", b"0.8.0")); rc, out = run(); f.write_bytes(old)
+        named = set(re.findall(r"(\S+) does not contain", out)); want = {n for n, _ in places} - {"src/Audriva/Audriva.csproj"}
+        print("only the project bumped:", "all others named" if rc and named == want else f"WRONG {named ^ want}"); bad += not (rc and named == want)
+        sys.exit(bool(bad))
+        PROBE
+    - name: Put each place out of step
+      shell: pwsh
+      run: |
+        $env:PATH = "$env:RUNNER_TEMP\stub;$env:PATH"
+        python "$env:RUNNER_TEMP\mutate.py" $PWD ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File Test-Quality.ps1
