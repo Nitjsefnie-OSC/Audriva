@@ -28,6 +28,8 @@ internal static class Program
         await RunAsync("similar phone names do not match another phone's session", TestMusicSessionRejectsSimilarNames);
         await RunAsync("non-A2DP sessions are never treated as phone music", TestMusicSessionRejectsOtherStreams);
         await RunAsync("empty names and surrounding whitespace are handled safely", TestMusicSessionInputHandling);
+        await RunAsync("capture level reads as input gain below the 90% ceiling", TestCaptureLevelToGain);
+        await RunAsync("input gain never sets the capture level above the 90% ceiling", TestGainToCaptureLevel);
         await RunAsync("input gain memory stores per-phone percentages when enabled", TestInputGainMemoryRoundTrip);
         await RunAsync("input gain memory validates percentages and ignores bad values", TestInputGainMemoryValidation);
         await RunAsync("input gain memory clears saved levels when disabled", TestInputGainMemoryClearOnDisable);
@@ -368,6 +370,29 @@ internal static class Program
             AssertEq<int?>(null, memory.GetSavedPercent("phone-B"), "non-numeric stored value ignored");
         });
         return Task.CompletedTask;
+    }
+
+    private static Task TestCaptureLevelToGain()
+    {
+        AssertMapping(AudioSessionVolumeController.CaptureLevelToGain, "level",
+            (0f, 0f), (0.45f, 0.5f), (0.9f, 1f), (0.95f, 1f), (1f, 1f), (-0.1f, 0f), (1.5f, 1f));
+        return Task.CompletedTask;
+    }
+
+    private static Task TestGainToCaptureLevel()
+    {
+        AssertMapping(AudioSessionVolumeController.GainToCaptureLevel, "gain",
+            (0f, 0f), (0.5f, 0.45f), (1f, 0.9f), (-0.1f, 0f), (1.5f, 0.9f));
+        return Task.CompletedTask;
+    }
+
+    private static void AssertMapping(Func<float, float> map, string label, params (float From, float To)[] cases)
+    {
+        foreach (var (from, to) in cases)
+        {
+            var actual = map(from);
+            Assert(Math.Abs(actual - to) < 0.0001f, $"{label} {from}: expected '{to}', got '{actual}'");
+        }
     }
 
     private static Task TestInputGainMemoryClearOnDisable()

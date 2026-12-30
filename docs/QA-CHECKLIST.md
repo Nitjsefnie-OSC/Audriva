@@ -5,7 +5,7 @@ Audriva is a selected working name and has not undergone formal trademark cleara
 ## A. Automated checks in the source tree
 
 - [x] `python Test-StaticQuality.py` passes (93/93).
-- [x] PowerShell static checks plus the unit tests pass with `Test-Quality.ps1` (89/89: 88 static checks and the unit test run, 18 tests).
+- [x] PowerShell static checks plus the unit tests pass with `Test-Quality.ps1` (89/89: 88 static checks and the unit test run, 20 tests).
 - [x] C# delimiter scan passed for all `.cs` files.
 - [x] Project and manifest XML parsed successfully.
 - [x] ICO resource directory and image offsets validated.

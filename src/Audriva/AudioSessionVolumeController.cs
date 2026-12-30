@@ -77,6 +77,14 @@ internal sealed class AudioSessionVolumeController : IDisposable
         return false;
     }
 
+    /// <summary>Windows capture level (0-1) to Input gain (0-1): the ceiling and any level above it read as 100%.</summary>
+    internal static float CaptureLevelToGain(float level) =>
+        Math.Clamp(level / CaptureInputGainCeiling, 0f, 1f);
+
+    /// <summary>Input gain (0-1) to Windows capture level: 100% is the ceiling, never more.</summary>
+    internal static float GainToCaptureLevel(float gain) =>
+        Math.Clamp(gain, 0f, 1f) * CaptureInputGainCeiling;
+
     private void EnsureCaptureVolume(string phoneName)
     {
         if (_captureVolume is not null)
@@ -118,7 +126,7 @@ internal sealed class AudioSessionVolumeController : IDisposable
             return false;
         }
 
-        level = Math.Clamp(level / CaptureInputGainCeiling, 0f, 1f);
+        level = CaptureLevelToGain(level);
         return true;
     }
 
@@ -442,7 +450,7 @@ internal sealed class AudioSessionVolumeController : IDisposable
             return false;
 
         var eventContext = Guid.NewGuid();
-        var level = Math.Clamp(gain, 0f, 1f) * CaptureInputGainCeiling;
+        var level = GainToCaptureLevel(gain);
         if (_captureVolume.SetMasterVolumeLevelScalar(level, ref eventContext) >= 0)
             return true;
 
